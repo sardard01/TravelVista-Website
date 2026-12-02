@@ -47,7 +47,12 @@ export async function api<T>(path: string, options: { method?: string; body?: un
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
     });
   } catch {
-    throw new ApiError(0, 'Cannot reach the TravelVista server. Is the backend running?', 'NETWORK');
+    const where = BASE || window.location.origin;
+    throw new ApiError(
+      0,
+      `Cannot reach the TravelVista server at ${where}. Is the backend running, and does its CORS_ORIGIN include ${window.location.origin}?`,
+      'NETWORK',
+    );
   }
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));

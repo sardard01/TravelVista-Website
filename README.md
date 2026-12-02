@@ -37,7 +37,8 @@ TravelBookingPlace/
 
 ### Prerequisites
 
-- **Node.js 20 LTS or newer** (22 recommended) — check with `node -v`
+- **Node.js 22 LTS** (or 20.19 or newer) — check with `node -v`. Older versions such as Node 18 or early Node 20 are refused by `npm install`.
+- A current browser: Chrome or Edge 111+, Firefox 128+, or Safari 16.4+. Older browsers can't render the styling.
 - **Docker Desktop** (running) — check with `docker compose version`
 - Git
 
@@ -112,6 +113,22 @@ docker compose down -v
 then run `docker compose up -d --wait`, `npm run db:migrate` and `npm run db:seed` again.
 
 > **Port already in use?** The database is published on `127.0.0.1:5433` so it does not clash with a PostgreSQL you may already have on 5432. If 4000 or 5173 is busy, change `PORT` in `backend/.env` (and the proxy target in `frontend/vite.config.ts`).
+
+### Troubleshooting a new computer
+
+The code works from a fresh clone, so a broken screen on another computer is almost always a setup step that was missed. Run `node -v`, check that Docker Desktop is running, and work through this table:
+
+| What you see | Cause | Fix (PowerShell, from the project folder) |
+|---|---|---|
+| `npm install` says *Unsupported engine* or *EBADENGINE* | Node.js is too old | Install Node.js 22 LTS, open a **new** PowerShell, then `npm install` again |
+| Backend stops with *Invalid environment configuration* / *DATABASE_URL is required* | `backend/.env` was not created (it is not in Git) | `cd backend; Copy-Item .env.example .env` |
+| Pages load but show **"Cannot reach the TravelVista server"** | The backend is not running | In a second window: `cd backend; npm run dev` |
+| Pages show **"Something went wrong on the server"**, or the backend logs `ECONNREFUSED 127.0.0.1:5433` | PostgreSQL is not running | Start Docker Desktop, then `cd backend; docker compose up -d --wait` |
+| Errors such as *relation "offerings" does not exist*, or empty pages | The new database has no tables or data yet | `cd backend; npm run db:migrate; npm run db:seed` |
+| `docker compose up` says *port is already allocated* | Something else is using port 5433 | Stop the other program, or change `5433` in `backend/compose.yaml` **and** in `DATABASE_URL` in `backend/.env` |
+| Page is unstyled: a **giant TravelVista logo** fills the screen | Tailwind did not find the source files (fixed in the code, so this only happens on an old copy), or a very old browser | `git pull`, then restart `npm run dev` in `frontend`. Also update Chrome / Edge / Firefox |
+| Destination photos missing but everything else works | No internet (photos load from Unsplash) | Connect to the internet. Without it, drawn landmark scenes are shown instead |
+| `npm run dev` (frontend) fails with a Vite / *rolldown* / *native binding* error | Packages installed with a different Node version | `cd frontend; Remove-Item -Recurse -Force node_modules; npm install` |
 
 ### Environment variables
 
@@ -654,20 +671,61 @@ Checked in a clean Linux container with Node 22, Docker and PostgreSQL 16 (`post
 
 ---
 
-## 9. Deployment (beyond the local demo)
+## 9. Deployment: Render (API + database) and Vercel (website)
 
-1. **Database:** create a managed PostgreSQL 16 database (Neon, Supabase, Render, Railway, AWS RDS…). Copy its connection string (usually with `?sslmode=require`).
-2. **API:** deploy `backend/` to a Node host (Render, Railway, Fly.io, a VPS…).
-   - Build command: `npm ci && npm run build`
-   - Start command: `npm run db:migrate && npm start` (keep devDependencies installed, because Drizzle Kit runs the migrations)
-   - Environment variables: `DATABASE_URL`, a strong random `JWT_SECRET`, `CORS_ORIGIN=https://your-frontend-domain`, and `PORT` if the host requires it
-   - Admin photo uploads are stored on the API server's disk (`UPLOAD_DIR`). Give the service a persistent disk or volume, otherwise the photos disappear on redeploy.
-   - Do **not** run `db:seed` in production, because the demo accounts have public passwords. Create a real admin directly in the database.
-3. **Frontend:** deploy `frontend/` as a static site (Netlify, Vercel, Cloudflare Pages, Render static…).
-   - Build command: `npm ci && npm run build`, publish directory: `dist`
-   - Set `VITE_API_URL=https://your-api-domain` at build time
-   - Add an SPA fallback rewrite (`/* → /index.html`) so that React Router routes work on refresh.
-4. Serve both over HTTPS.
+```
+Browser ──> Vercel (React website, frontend/) ──REST──> Render web service (Express API, backend/) ──> Render PostgreSQL
+```
+
+The repository includes `render.yaml` (Render Blueprint) and `frontend/vercel.json`, so most settings are filled in for you.
+
+### Step 1 – Push the code to GitHub
+
+Render and Vercel deploy from GitHub. Make sure your latest code is pushed, and note the branch name (for example `main`).
+
+### Step 2 – API and database on Render
+
+1. Sign in at <https://render.com> with GitHub.
+2. **New → Blueprint**, pick the `TravelBookingPlace` repository and the branch, then **Apply**. Render reads `render.yaml` and creates:
+   - **travelvista-db**: a free PostgreSQL 16 database
+   - **travelvista-api**: a free Node web service from `backend/`. On every start it runs `npm run db:migrate && npm run db:seed && npm start`, so tables and demo data are created automatically. `JWT_SECRET` is generated for you.
+3. Render asks for **`CORS_ORIGIN`**. Enter a placeholder such as `https://example.com` for now; you will change it in Step 4.
+4. Wait for the deploy to finish, then open `https://<your-api-name>.onrender.com/api/health`. It should show `{"status":"ok","database":"connected"}`. Copy this API address.
+
+### Step 3 – Website on Vercel
+
+1. Sign in at <https://vercel.com> with GitHub → **Add New… → Project** → import `TravelBookingPlace`.
+2. **Root Directory:** `frontend` (important). Vercel detects Vite; the build settings come from `frontend/vercel.json`.
+3. **Environment Variables:** add `VITE_API_URL` = your Render API address from Step 2, for example `https://travelvista-api.onrender.com` (no `/` at the end, no `/api`).
+4. **Deploy**, then copy your site address, e.g. `https://travelvista.vercel.app`.
+
+### Step 4 – Connect the two
+
+1. In Render → **travelvista-api → Environment**, set **`CORS_ORIGIN`** to your Vercel address(es), comma separated, with no `/` at the end. Include your main address **and** a pattern for Vercel's preview addresses, which change on every deploy. For example: `https://travel-vista-website.vercel.app,https://travel-vista-website-*-jamspring01-5583.vercel.app` (`*` matches one part of the address, never a dot). Save; Render redeploys.
+2. Open the Vercel site and log in with the demo accounts from section 1.
+3. **Change the admin password right away** (avatar menu → My profile), because the demo passwords are published in this README.
+
+### Things to know about the free plans
+
+| Topic | What happens | What to do |
+|---|---|---|
+| Sleeping API | A free Render service sleeps after about 15 minutes without visits; the first request then takes about a minute | Open the site a minute before a demo or viva |
+| Free database expiry | Render’s free PostgreSQL databases expire after a limited time (see Render’s current free-plan terms) | Upgrade the database plan, or create a new one and redeploy (the seed fills it again) |
+| Uploaded photos | Admin photo uploads are saved on the API server’s disk, which is wiped on every redeploy or restart on the free plan | Use photo **URLs** in Admin → Destinations instead of uploads, or add a paid Render persistent disk mounted at `backend/uploads` |
+| Changing `VITE_API_URL` | It is built into the website at build time | Redeploy the Vercel project after changing it |
+| Demo data dates | Seeded departures are dated a few days to a few weeks after the first deploy | For a fresh set of future dates, create a new database (or add departures in Admin → Offerings) |
+
+### Troubleshooting a deployment
+
+| Symptom | Fix |
+|---|---|
+| Website loads, but data shows “Cannot reach the TravelVista server” | `VITE_API_URL` is missing or wrong on Vercel. Fix it and **redeploy** |
+| Browser console shows a **CORS** error, or the page says *Cannot reach the TravelVista server at …* | The message shows which API address was tried. Check that address opens `/api/health` in the browser, and that `CORS_ORIGIN` on Render includes the address in your browser's address bar (use a `*` pattern for Vercel preview addresses). Also make sure `VITE_API_URL` starts with `https://` |
+| First load takes about a minute | The free Render API was asleep; wait and refresh |
+| Refreshing a page like `/trains` gives 404 on Vercel | Root Directory must be `frontend`, so that `vercel.json` (which routes all pages to the app) is used |
+| Render deploy fails while connecting to the database | Check that `DATABASE_URL` comes from **travelvista-db** (the Blueprint sets this) |
+
+To run migrations or the seed from your own PC against the Render database, copy the database’s **External Database URL** from Render, then in PowerShell from `backend/` run `$env:DATABASE_URL="<external url>?sslmode=require"; npm run db:migrate; npm run db:seed`. If it reports a certificate error, use `?sslmode=no-verify` instead.
 
 ## 10. Future enhancements (intentionally out of scope)
 

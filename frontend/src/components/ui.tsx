@@ -77,7 +77,9 @@ export function EmptyState({ title, message, action }: { title: string; message?
 
 /** Image with a branded gradient fallback (offline demo / broken URL still looks intentional). */
 export function SmartImage({ src, alt, className = '', fallback }: { src: string; alt: string; className?: string; fallback?: ReactNode }) {
-  const [failed, setFailed] = useState(false);
+  // Remember WHICH src failed, so a new src (e.g. a freshly uploaded photo) is always tried again
+  const [failedSrc, setFailedSrc] = useState<string>();
+  const failed = failedSrc === src;
   if ((failed || !src) && fallback) return <>{fallback}</>;
   if (failed || !src) {
     return (
@@ -91,7 +93,7 @@ export function SmartImage({ src, alt, className = '', fallback }: { src: string
       </div>
     );
   }
-  return <img src={src} alt={alt} loading="lazy" onError={() => setFailed(true)} className={`bg-gradient-to-br from-navy-700 to-teal-500 object-cover ${className}`} />;
+  return <img src={src} alt={alt} loading="lazy" onError={() => setFailedSrc(src)} className={`bg-gradient-to-br from-navy-700 to-teal-500 object-cover ${className}`} />;
 }
 
 export function AvailabilityBadge({ offering }: { offering: Pick<Offering, 'remaining' | 'unitLabel' | 'isActive' | 'hasStarted' | 'capacity'> }) {

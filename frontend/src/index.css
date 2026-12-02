@@ -1,4 +1,12 @@
-@import "tailwindcss";
+/*
+ * Tell Tailwind exactly which files to scan for class names, instead of relying on automatic
+ * detection (which skips anything matched by a .gitignore and depends on the folder `npm run dev`
+ * is started from). Without this, a fresh clone on another computer can end up with no utility
+ * classes at all: an unstyled page with a giant logo.
+ */
+@import "tailwindcss" source(none);
+@source "./";
+@source "../index.html";
 
 @theme {
   --color-navy-50: #eef3fa;

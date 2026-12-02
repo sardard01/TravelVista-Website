@@ -1,0 +1,31 @@
+# Render Blueprint: creates the TravelVista API (web service) and its PostgreSQL database.
+# Render dashboard -> New -> Blueprint -> pick this repository.
+services:
+  - type: web
+    name: travelvista-api
+    runtime: node
+    plan: free
+    rootDir: backend
+    # dev dependencies are needed: TypeScript to build, Drizzle Kit + tsx for migrations and the demo seed
+    buildCommand: npm ci --include=dev && npm run build
+    # migrations and the demo seed are safe to run on every start (the seed only adds what is missing)
+    startCommand: npm run db:migrate && npm run db:seed && npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: travelvista-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ORIGIN
+        sync: false # set to your Vercel URL, e.g. https://travelvista.vercel.app
+
+databases:
+  - name: travelvista-db
+    plan: free
+    databaseName: travelvista
+    user: travelvista
+    postgresMajorVersion: "16"

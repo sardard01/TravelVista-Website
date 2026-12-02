@@ -5,12 +5,34 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { and, eq } from 'drizzle-orm';
+import { corsOrigins } from '../src/app.js';
 import { db, pool } from '../src/db/index.js';
 import { bookings, payments } from '../src/db/schema.js';
 import { adminToken, app, auth, classRow, createRouteOffering, createTourOffering, offeringRow, registerCustomer } from './helpers.js';
 
 afterAll(async () => {
   await pool.end();
+});
+
+describe('CORS origins', () => {
+  const allowed = (value: string, origin: string) =>
+    corsOrigins(value).some((o) => (typeof o === 'string' ? o === origin : o.test(origin)));
+
+  it('allows exact addresses and Vercel preview addresses that match a * pattern, and nothing else', () => {
+    const cfg = 'https://travelvista.vercel.app/, https://travel-vista-website-*-jamspring01-5583.vercel.app';
+    expect(allowed(cfg, 'https://travelvista.vercel.app')).toBe(true); // trailing slash in the setting is ignored
+    expect(allowed(cfg, 'https://travel-vista-website-2fpp8tlat-jamspring01-5583.vercel.app')).toBe(true);
+    expect(allowed(cfg, 'https://travel-vista-website-x9k2-jamspring01-5583.vercel.app')).toBe(true);
+    expect(allowed(cfg, 'https://evil.vercel.app')).toBe(false);
+    expect(allowed(cfg, 'https://travel-vista-website-a.b-jamspring01-5583.vercel.app')).toBe(false); // * never spans a dot
+    expect(allowed(cfg, 'https://travel-vista-website-x-jamspring01-5583.vercel.app.evil.com')).toBe(false);
+    expect(allowed(cfg, 'http://travelvista.vercel.app')).toBe(false);
+  });
+
+  it('sends CORS headers for an allowed preview address', async () => {
+    const res = await request(app).get('/api/health').set('Origin', 'http://localhost:5173');
+    expect(res.headers['access-control-allow-origin']).toBe('http://localhost:5173');
+  });
 });
 
 describe('auth & permissions', () => {
